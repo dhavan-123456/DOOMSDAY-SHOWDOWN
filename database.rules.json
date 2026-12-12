@@ -1,0 +1,10 @@
+{
+  "rules": {
+    "rooms": {
+      ".read": "auth != null",
+      "$room": {
+        ".write": "auth != null && newData.child('players').child(auth.uid).exists()"
+      }
+    }
+  }
+}
