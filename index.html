@@ -8,17 +8,70 @@
 <div class="art"><div>🦾<small>IRON HERO</small></div><div>⚡<small>THUNDER HERO</small></div><div>💪<small>POWER HERO</small></div><div>🛡️<small>STAR HERO</small></div><div>🕷️<small>WEB HERO</small></div><div>☠️<small>DOOM</small></div></div>
 <section id="home" class="panel"><h2>Choose your game mode</h2><div class="row"><button class="primary" id="local">🎮 LOCAL MULTIPLAYER</button><button id="online">🌐 ONLINE MULTIPLAYER</button></div><p>2–10 players • Take turns in order</p></section>
 <section id="setup" class="panel hidden"><button id="back">← HOME</button><h2>Player setup</h2><label>Number of players</label><select id="count"></select><div id="names" class="names"></div><button class="primary" id="start">START SHOWDOWN</button></section>
-<section id="onlinepage" class="panel hidden"><button id="ohome">← HOME</button><h2>Online multiplayer</h2><p>Lobby preview only. Real online play needs a shared game server.</p><input placeholder="Your player name"><button class="primary" id="create">CREATE ROOM</button><input id="code" placeholder="Room code"><button id="join">JOIN ROOM</button><p id="note"></p></section>
+<section id="onlinepage" class="panel hidden"><button id="ohome">← HOME</button><h2>Online multiplayer</h2><p>Create a room and share its code. Up to 10 players can join.</p><label>Your player name</label><input id="onlineName" maxlength="18" placeholder="Enter your name"><button class="primary" id="create">CREATE ROOM</button><label>Room code</label><input id="code" maxlength="6" placeholder="Enter 6-character room code"><button id="join">JOIN ROOM</button><div id="lobby" class="hidden"><h3>Room: <span id="roomCodeText"></span></h3><p id="roomStatus">Waiting for players…</p><div id="roomPlayers"></div><button class="primary" id="launchOnline">START GAME (HOST)</button><button id="leaveRoom">LEAVE ROOM</button></div><p id="note"></p></section>
 <section id="game" class="panel hidden"><div class="row"><button id="menu">← MENU</button><span id="turncount" style="text-align:right"></span></div><h2 style="text-align:center">50-SPACE ESCAPE BOARD</h2><div id="board" class="board"></div>
 <div id="play" class="status"><div>CURRENT PLAYER</div><h2 id="turn"></h2><div id="die" class="dice">🎲</div><button class="primary" id="roll" style="width:100%">ROLL DICE</button><p id="message">Ready to play!</p></div>
 <div id="winner" class="hidden"><div style="font-size:55px">🏆🎉</div><h2>CONGRATULATIONS!</h2><h2 id="winnername"></h2><p>YOU WON DOOMSDAY SHOWDOWN!</p><button class="primary" id="again">PLAY AGAIN</button></div>
 <h3>Player scores</h3><div id="scores" class="scores"></div><button id="restart" style="margin-top:10px">RESTART GAME</button>
 <footer>Portal +4 • Power Surge +2 • Doom's Trap −3 • Doom's Blast skips next turn • Shield blocks one trap or blast. Exact roll needed to finish. Rolling a 6 gives a bonus roll.</footer></section></main>
-<script>
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.0/firebase-app.js";
+import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/13.5.0/firebase-auth.js";
+import { getDatabase, ref, get, set, update, onValue, runTransaction } from "https://www.gstatic.com/firebasejs/13.5.0/firebase-database.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyAMTjlQMxbIHom9I-iHSz-LAT6ceSL2ttE",
+  authDomain: "doomsday-showdown.firebaseapp.com",
+  projectId: "doomsday-showdown",
+  storageBucket: "doomsday-showdown.firebasestorage.app",
+  messagingSenderId: "944395707080",
+  appId: "1:944395707080:web:90813bd28d319ba675bbfd",
+  measurementId: "G-5P432122EF",
+  databaseURL: "https://doomsday-showdown-default-rtdb.asia-southeast1.firebasedatabase.app"
+};
+const firebaseApp = initializeApp(firebaseConfig);
+const auth = getAuth(firebaseApp);
+const db = getDatabase(firebaseApp);
+await signInAnonymously(auth);
+
 (()=>{const $=x=>document.getElementById(x),pages=['home','setup','onlinepage','game'];function show(id){pages.forEach(x=>$(x).classList.toggle('hidden',x!==id))}
 for(let i=2;i<=10;i++){let o=document.createElement('option');o.value=i;o.textContent=i+' Players';$('count').append(o)}
 function nameInputs(){let n=+$('count').value;$('names').innerHTML='';for(let i=0;i<n;i++){let x=document.createElement('input');x.id='pname'+i;x.value='Player '+(i+1);$('names').append(x)}}
-$('local').onclick=()=>{show('setup');nameInputs()};$('count').onchange=nameInputs;$('back').onclick=$('ohome').onclick=()=>show('home');$('online').onclick=()=>show('onlinepage');$('create').onclick=()=>$('note').textContent='Room preview only — server connection is not enabled.';$('join').onclick=()=>$('note').textContent=$('code').value.trim()?'Code entered. Live joining is not connected.':'Enter a room code.';
+$('local').onclick=()=>{show('setup');nameInputs()};$('count').onchange=nameInputs;$('back').onclick=$('ohome').onclick=()=>show('home');$('online').onclick=()=>show('onlinepage');
+
+let roomCode=null, roomUnsub=null, onlineRoom=null, onlineUid=auth.currentUser.uid;
+const cleanName=s=>(s||'Player').trim().replace(/[&<>"']/g,'').slice(0,18)||'Player';
+function makeCode(){return Math.random().toString(36).slice(2,8).toUpperCase()}
+function stopRoomListener(){if(roomUnsub){roomUnsub();roomUnsub=null}}
+function roomRef(code){return ref(db,'rooms/'+code)}
+function renderLobby(data){
+  onlineRoom=data;
+  $('lobby').classList.remove('hidden');$('roomCodeText').textContent=roomCode;
+  const people=Object.values(data.players||{});
+  $('roomPlayers').innerHTML=people.map(p=>'<div class="score">'+cleanName(p.name)+(p.uid===data.host?' (HOST)':'')+'</div>').join('');
+  $('roomStatus').textContent=data.started?'Game in progress':'Waiting for host to start • '+people.length+'/10 players';
+  if(data.started && data.game){$('message').textContent=data.game.message||'Game in progress';if(data.game.lastRoll)$('die').textContent=['⚀','⚁','⚂','⚃','⚄','⚅'][data.game.lastRoll-1];}
+  $('launchOnline').classList.toggle('hidden',data.host!==onlineUid||data.started);
+  if(data.started){players=(data.game.players||[]).map(p=>({...p}));turn=data.game.turn||0;done=!!data.game.done;draw();show('game');$('play').classList.toggle('hidden',done);$('winner').classList.toggle('hidden',!done);if(done)$('winnername').textContent=players[turn]?.name||'Player';}
+}
+function listenRoom(code){stopRoomListener();roomCode=code;roomUnsub=onValue(roomRef(code),snap=>{if(!snap.exists()){$('note').textContent='This room no longer exists.';return}renderLobby(snap.val())},err=>$('note').textContent='Connection error: '+err.message)}
+$('create').onclick=async()=>{
+  const name=cleanName($('onlineName').value);$('note').textContent='Creating room…';
+  try{let code;let created=false;for(let i=0;i<8&&!created;i++){code=makeCode();const room={host:onlineUid,started:false,createdAt:Date.now(),players:{[onlineUid]:{uid:onlineUid,name,joinedAt:Date.now()}}};const result=await runTransaction(roomRef(code),current=>current===null?room:undefined);created=result.committed;}if(!created)throw new Error('Could not generate a room. Try again.');$('note').textContent='Room created! Share this code with your friends.';listenRoom(code);}catch(e){$('note').textContent='Could not create room: '+e.message}
+};
+$('join').onclick=async()=>{
+  const code=$('code').value.trim().toUpperCase();if(!/^[A-Z0-9]{6}$/.test(code)){$('note').textContent='Enter the 6-character room code.';return}
+  $('note').textContent='Joining room…';
+  try{const r=roomRef(code);const result=await runTransaction(r,room=>{if(!room||room.started)return;room.players=room.players||{};if(!room.players[onlineUid]&&Object.keys(room.players).length>=10)return;room.players[onlineUid]={uid:onlineUid,name:cleanName($('onlineName').value),joinedAt:Date.now()};return room});if(!result.committed)throw new Error('Room not found, already started, or full.');$('note').textContent='Joined room!';listenRoom(code);}catch(e){$('note').textContent=e.message}
+};
+$('launchOnline').onclick=async()=>{
+  if(!roomCode||onlineRoom?.host!==onlineUid)return;
+  const ps=Object.values(onlineRoom.players||{}).map(p=>({name:cleanName(p.name),pos:0,skip:false,shield:false,uid:p.uid}));
+  if(ps.length<2){$('note').textContent='At least 2 players must join before starting.';return}
+  try{await update(roomRef(roomCode),{started:true,game:{players:ps,turn:0,done:false,lastRoll:null,message:'The showdown begins!'}})}catch(e){$('note').textContent='Could not start: '+e.message}
+};
+$('leaveRoom').onclick=async()=>{stopRoomListener();if(roomCode){try{await update(ref(db,'rooms/'+roomCode+'/players/'+onlineUid),null)}catch(e){}}roomCode=null;onlineRoom=null;$('lobby').classList.add('hidden');$('note').textContent='You left the room.'};
+
 let players=[],turn=0,done=false,bonus=false,audio;const events={5:'portal',10:'surge',14:'trap',16:'blast',24:'portal',30:'shield',37:'trap',40:'surge',46:'blast',49:'shield'};
 function tone(f,d,t='sine',v=.08,delay=0){try{audio=audio||new(window.AudioContext||window.webkitAudioContext)();audio.resume();let o=audio.createOscillator(),g=audio.createGain();o.type=t;o.frequency.value=f;g.gain.setValueAtTime(v,audio.currentTime+delay);g.gain.exponentialRampToValueAtTime(.001,audio.currentTime+delay+d);o.connect(g);g.connect(audio.destination);o.start(audio.currentTime+delay);o.stop(audio.currentTime+delay+d)}catch(e){}}
 function diceSound(){[180,260,340,430,520].forEach((f,i)=>tone(f,.09,'triangle',.045,i*.07));tone(600,.15,'sine',.06,.4)}
@@ -27,6 +80,6 @@ function startGame(){players=Array.from({length:+$('count').value},(_,i)=>({name
 $('start').onclick=startGame;$('again').onclick=()=>{show('setup');nameInputs()};$('restart').onclick=()=>{show('setup');nameInputs()};$('menu').onclick=()=>show('home');
 function draw(){$('turn').textContent=done?players[turn].name+' WINS!':players[turn].name+"'s turn";$('turncount').textContent='Player '+(turn+1)+' of '+players.length;$('scores').innerHTML=players.map((p,i)=>'<div class="score '+(i===turn&&!done?'active':'')+'"><b>'+p.name.replace(/[&<>"]/g,'')+'</b><div>Space '+p.pos+'/50</div>'+(p.shield?'🛡️ Shield':'')+(p.skip?' • Skip pending':'')+(i===turn&&!done?'<div>YOUR TURN</div>':'')+'</div>').join('');$('board').innerHTML='';for(let i=50;i>=1;i--){let d=document.createElement('div');d.className='sq '+(i===50?'finish':i===1?'start':events[i]?'special':'');let marks=players.map((p,j)=>p.pos===i?['🔴','🔵','🟢','🟡','🟣','🟠','⚪','🟤','🔷','🔶'][j]:'').filter(Boolean).join('');d.textContent=marks||i;$('board').append(d)}}
 function win(name){done=true;$('play').classList.add('hidden');$('winner').classList.remove('hidden');$('winnername').textContent=name+'!';winSound()}
-$('roll').onclick=()=>{if(done)return;diceSound();let p=players[turn];if(p.skip){p.skip=false;$('die').textContent='⏭️';$('message').textContent=p.name+' skips this turn. Next player!';turn=(turn+1)%players.length;draw();return}let n=1+Math.floor(Math.random()*6);$('die').textContent=['⚀','⚁','⚂','⚃','⚄','⚅'][n-1];let target=p.pos+n,msg='';if(target<=50)p.pos=target;else msg='Exact roll needed to finish. ';if(p.pos===50){draw();win(p.name);return}let e=events[p.pos];if(e==='portal'){p.pos=Math.min(50,p.pos+4);msg+='🌀 Portal! Move forward 4. '}if(e==='surge'){p.pos=Math.min(50,p.pos+2);msg+='⚡ Power Surge! Move forward 2. '}if(e==='trap'){if(p.shield){p.shield=false;msg+='🛡️ Shield blocked the trap. '}else{p.pos=Math.max(0,p.pos-3);msg+='💥 Doom’s Trap! Back 3. '}}if(e==='blast'){if(p.shield){p.shield=false;msg+='🛡️ Shield blocked the blast. '}else{p.skip=true;msg+='💣 Doom’s Blast! Skip next turn. '}}if(e==='shield'){p.shield=true;msg+='🛡️ Shield acquired. '}if(!msg)msg=p.name+' moved to space '+p.pos+'. ';if(n===6){bonus=true;msg+='Bonus roll!'}$('message').textContent=msg+(bonus?'':'Next up: '+players[(turn+1)%players.length].name);if(!bonus)turn=(turn+1)%players.length;else bonus=false;draw()};
+$('roll').onclick=async()=>{if(done)return;if(roomCode&&onlineRoom?.started){const snap=await get(ref(db,'rooms/'+roomCode+'/game'));if(!snap.exists())return;const g=snap.val();const uid=onlineUid;const roomPlayers=onlineRoom.players||{};const activeUid=g.players?.[g.turn]?.uid;if(activeUid!==uid){$('message').textContent='Wait for your turn.';return;}const nextPlayers=(g.players||[]).map(p=>({...p}));let idx=g.turn;let p=nextPlayers[idx];diceSound();if(p.skip){p.skip=false;g.message=p.name+' skips this turn.';idx=(idx+1)%nextPlayers.length;}else{const n=1+Math.floor(Math.random()*6);g.lastRoll=n;let target=p.pos+n,msg='';if(target<=50)p.pos=target;else msg='Exact roll needed to finish. ';if(p.pos===50){g.done=true;g.message=p.name+' wins!';g.players=nextPlayers;g.turn=idx;await update(ref(db,'rooms/'+roomCode+'/game'),g);return;}const ev={5:'portal',10:'surge',14:'trap',16:'blast',24:'portal',30:'shield',37:'trap',40:'surge',46:'blast',49:'shield'}[p.pos];if(ev==='portal'){p.pos=Math.min(50,p.pos+4);msg+='Portal +4. ';}if(ev==='surge'){p.pos=Math.min(50,p.pos+2);msg+='Power Surge +2. ';}if(ev==='trap'){if(p.shield)p.shield=false;else p.pos=Math.max(0,p.pos-3);msg+='Doom’s Trap. ';}if(ev==='blast'){if(p.shield)p.shield=false;else p.skip=true;msg+='Doom’s Blast. ';}if(ev==='shield'){p.shield=true;msg+='Shield acquired. ';}if(n===6){msg+='Bonus roll!';}else idx=(idx+1)%nextPlayers.length;g.message=msg||p.name+' moved to space '+p.pos+'.';}g.players=nextPlayers;g.turn=idx;await update(ref(db,'rooms/'+roomCode+'/game'),g);return;}diceSound();let p=players[turn];if(p.skip){p.skip=false;$('die').textContent='⏭️';$('message').textContent=p.name+' skips this turn. Next player!';turn=(turn+1)%players.length;draw();return}let n=1+Math.floor(Math.random()*6);$('die').textContent=['⚀','⚁','⚂','⚃','⚄','⚅'][n-1];let target=p.pos+n,msg='';if(target<=50)p.pos=target;else msg='Exact roll needed to finish. ';if(p.pos===50){draw();win(p.name);return}let e=events[p.pos];if(e==='portal'){p.pos=Math.min(50,p.pos+4);msg+='🌀 Portal! Move forward 4. '}if(e==='surge'){p.pos=Math.min(50,p.pos+2);msg+='⚡ Power Surge! Move forward 2. '}if(e==='trap'){if(p.shield){p.shield=false;msg+='🛡️ Shield blocked the trap. '}else{p.pos=Math.max(0,p.pos-3);msg+='💥 Doom’s Trap! Back 3. '}}if(e==='blast'){if(p.shield){p.shield=false;msg+='🛡️ Shield blocked the blast. '}else{p.skip=true;msg+='💣 Doom’s Blast! Skip next turn. '}}if(e==='shield'){p.shield=true;msg+='🛡️ Shield acquired. '}if(!msg)msg=p.name+' moved to space '+p.pos+'. ';if(n===6){bonus=true;msg+='Bonus roll!'}$('message').textContent=msg+(bonus?'':'Next up: '+players[(turn+1)%players.length].name);if(!bonus)turn=(turn+1)%players.length;else bonus=false;draw()};
 nameInputs()})();
 </script></body></html>
