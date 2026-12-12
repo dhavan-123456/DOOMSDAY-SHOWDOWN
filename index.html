@@ -75,11 +75,86 @@ $('create').onclick=async()=>{
 $('copyRoomCode').onclick=async()=>{
   try{await navigator.clipboard.writeText(roomCode);$('note').textContent='Room code copied: '+roomCode;}catch(e){$('note').textContent='Could not copy automatically. Copy this code manually: '+roomCode}
 };
-$('join').onclick=async()=>{
-  const code=$('code').value.trim().toUpperCase();if(!/^[A-Z0-9]{6}$/.test(code)){$('note').textContent='Enter the 6-character room code.';return}
-  $('note').textContent='Joining room…';
-  try{await waitForDatabaseConnection();const r=roomRef(code);const existing=await get(r);if(!existing.exists())throw new Error('Room not found. Check the code and try again.');const result=await runTransaction(r,room=>{if(!room||room.started)return;room.players=room.players||{};if(!room.players[onlineUid]&&Object.keys(room.players).length>=10)return;room.players[onlineUid]={uid:onlineUid,name:cleanName($('onlineName').value),joinedAt:Date.now()};return room});if(!result.committed){const room=result.snapshot.val();if(!room)throw new Error('Room not found. Check the code and try again.');if(room.started)throw new Error('This game has already started.');if(Object.keys(room.players||{}).length>=10&&!room.players?.[onlineUid])throw new Error('This room is full.');throw new Error('Could not join this room. Please try again.');}$('note').textContent='Joined room!';listenRoom(code);}catch(e){$('note').textContent=e.message}
+
+$('join').onclick = async () => {
+  const code = $('code').value.trim().toUpperCase();
+
+  if (!/^[A-Z0-9]{6}$/.test(code)) {
+    $('note').textContent = 'Enter the 6-character room code.';
+    return;
+  }
+
+  $('note').textContent = 'Joining room…';
+
+  try {
+    await waitForDatabaseConnection();
+
+    const r = roomRef(code);
+    const existing = await get(r);
+
+    console.log("ROOM DEBUG:", {
+      code: code,
+      exists: existing.exists(),
+      data: existing.val(),
+      uid: onlineUid,
+      database: firebaseConfig.databaseURL
+    });
+
+    if (!existing.exists()) {
+      throw new Error(
+        'Room not found. Check the code and try again.'
+      );
+    }
+
+    const result = await runTransaction(r, room => {
+      if (!room || room.started) return;
+
+      room.players = room.players || {};
+
+      if (
+        !room.players[onlineUid] &&
+        Object.keys(room.players).length >= 10
+      ) return;
+
+      room.players[onlineUid] = {
+        uid: onlineUid,
+        name: cleanName($('onlineName').value),
+        joinedAt: Date.now()
+      };
+
+      return room;
+    });
+
+    if (!result.committed) {
+      const room = result.snapshot.val();
+
+      if (!room) {
+        throw new Error('Room not found.');
+      }
+
+      if (room.started) {
+        throw new Error('This game has already started.');
+      }
+
+      if (
+        Object.keys(room.players || {}).length >= 10 &&
+        !room.players?.[onlineUid]
+      ) {
+        throw new Error('This room is full.');
+      }
+
+      throw new Error('Could not join this room.');
+    }
+
+    $('note').textContent = 'Joined room!';
+    listenRoom(code);
+
+  } catch (e) {
+    console.error('JOIN ERROR:', e);
+    $('note').textContent = 'Join failed: ' + e.message;
+  }
 };
+
 $('launchOnline').onclick=async()=>{
   if(!roomCode||onlineRoom?.host!==onlineUid)return;
   const ps=Object.values(onlineRoom.players||{}).map(p=>({name:cleanName(p.name),pos:0,skip:false,shield:false,uid:p.uid}));
