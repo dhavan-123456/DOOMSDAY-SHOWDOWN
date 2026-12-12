@@ -8,7 +8,7 @@
 <div class="art"><div>🦾<small>IRON HERO</small></div><div>⚡<small>THUNDER HERO</small></div><div>💪<small>POWER HERO</small></div><div>🛡️<small>STAR HERO</small></div><div>🕷️<small>WEB HERO</small></div><div>☠️<small>DOOM</small></div></div>
 <section id="home" class="panel"><h2>Choose your game mode</h2><div class="row"><button class="primary" id="local">🎮 LOCAL MULTIPLAYER</button><button id="online">🌐 ONLINE MULTIPLAYER</button></div><p>2–10 players • Take turns in order</p></section>
 <section id="setup" class="panel hidden"><button id="back">← HOME</button><h2>Player setup</h2><label>Number of players</label><select id="count"></select><div id="names" class="names"></div><button class="primary" id="start">START SHOWDOWN</button></section>
-<section id="onlinepage" class="panel hidden"><button id="ohome">← HOME</button><h2>Online multiplayer</h2><p>Create a room and share its code. Up to 10 players can join.</p><label>Your player name</label><input id="onlineName" maxlength="18" placeholder="Enter your name"><button class="primary" id="create">CREATE ROOM</button><label>Room code</label><input id="code" maxlength="6" placeholder="Enter 6-character room code"><button id="join">JOIN ROOM</button><div id="lobby" class="hidden"><h3>Room: <span id="roomCodeText"></span></h3><p id="roomStatus">Waiting for players…</p><div id="roomPlayers"></div><button class="primary" id="launchOnline">START GAME (HOST)</button><button id="leaveRoom">LEAVE ROOM</button></div><p id="note"></p></section>
+<section id="onlinepage" class="panel hidden"><button id="ohome">← HOME</button><h2>Online multiplayer</h2><p>Create a room and share its code. Up to 10 players can join.</p><label>Your player name</label><input id="onlineName" maxlength="18" placeholder="Enter your name"><button class="primary" id="create">CREATE ROOM</button><label>Room code</label><input id="code" maxlength="6" placeholder="Enter 6-character room code"><button id="join">JOIN ROOM</button><div id="lobby" class="hidden"><h3>Room: <span id="roomCodeText"></span></h3><button id="copyRoomCode">COPY ROOM CODE</button><p id="roomStatus">Waiting for players…</p><div id="roomPlayers"></div><button class="primary" id="launchOnline">START GAME (HOST)</button><button id="leaveRoom">LEAVE ROOM</button></div><p id="note"></p></section>
 <section id="game" class="panel hidden"><div class="row"><button id="menu">← MENU</button><span id="turncount" style="text-align:right"></span></div><h2 style="text-align:center">50-SPACE ESCAPE BOARD</h2><div id="board" class="board"></div>
 <div id="play" class="status"><div>CURRENT PLAYER</div><h2 id="turn"></h2><div id="die" class="dice">🎲</div><button class="primary" id="roll" style="width:100%">ROLL DICE</button><p id="message">Ready to play!</p></div>
 <div id="winner" class="hidden"><div style="font-size:55px">🏆🎉</div><h2>CONGRATULATIONS!</h2><h2 id="winnername"></h2><p>YOU WON DOOMSDAY SHOWDOWN!</p><button class="primary" id="again">PLAY AGAIN</button></div>
@@ -41,7 +41,7 @@ $('local').onclick=()=>{show('setup');nameInputs()};$('count').onchange=nameInpu
 
 let roomCode=null, roomUnsub=null, onlineRoom=null, onlineUid=auth.currentUser.uid;
 const cleanName=s=>(s||'Player').trim().replace(/[&<>"']/g,'').slice(0,18)||'Player';
-function makeCode(){return Math.random().toString(36).slice(2,8).toUpperCase()}
+function makeCode(){return Array.from(crypto.getRandomValues(new Uint8Array(6)),byte=>'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[byte&31]).join('')}
 function stopRoomListener(){if(roomUnsub){roomUnsub();roomUnsub=null}}
 function roomRef(code){return ref(db,'rooms/'+code)}
 function waitForDatabaseConnection(){
@@ -71,6 +71,9 @@ function listenRoom(code){stopRoomListener();roomCode=code;roomUnsub=onValue(roo
 $('create').onclick=async()=>{
   const name=cleanName($('onlineName').value);$('note').textContent='Creating room…';
   try{let code;let created=false;for(let i=0;i<8&&!created;i++){code=makeCode();const room={host:onlineUid,started:false,createdAt:Date.now(),players:{[onlineUid]:{uid:onlineUid,name,joinedAt:Date.now()}}};const result=await runTransaction(roomRef(code),current=>current===null?room:undefined);created=result.committed;}if(!created)throw new Error('Could not generate a room. Try again.');$('note').textContent='Room created! Share this code with your friends.';listenRoom(code);}catch(e){$('note').textContent='Could not create room: '+e.message}
+};
+$('copyRoomCode').onclick=async()=>{
+  try{await navigator.clipboard.writeText(roomCode);$('note').textContent='Room code copied: '+roomCode;}catch(e){$('note').textContent='Could not copy automatically. Copy this code manually: '+roomCode}
 };
 $('join').onclick=async()=>{
   const code=$('code').value.trim().toUpperCase();if(!/^[A-Z0-9]{6}$/.test(code)){$('note').textContent='Enter the 6-character room code.';return}
