@@ -107,7 +107,8 @@ $('join').onclick = async () => {
     }
 
     const result = await runTransaction(r, room => {
-      if (!room || room.started) return;
+      if (room === null) return null;
+      if (room.started) return;
 
       room.players = room.players || {};
 
